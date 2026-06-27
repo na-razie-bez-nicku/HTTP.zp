@@ -1,0 +1,11 @@
+name         = "HTTP.zp"
+version      = "0.1.0"
+out          = "build/"
+entry        = "src/main.zp"
+
+compiler  = "/home/beznicku/.local/share/zapup/versions/latest/build/zapc"
+# optimization = "O0"
+# flags     = ""
+
+[imports]
+"@http" = "./src/lib"

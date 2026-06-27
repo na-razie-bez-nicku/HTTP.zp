@@ -1,0 +1,13 @@
+import "std/io";
+import "lib/http.zp" { HttpClient };
+
+fun main() Int {
+    const client: HttpClient = new HttpClient("http.zp/0.1.0");
+
+    const res: http.HttpResponse = client.get("http://example.com/");
+
+    println(toString(res.status));
+    println(res.body);
+
+    return 0;
+}

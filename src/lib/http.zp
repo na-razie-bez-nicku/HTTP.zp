@@ -1,0 +1,295 @@
+import "std/network";
+import "std/strings";
+import "std/process" { panic };
+
+pub enum HttpMethod {
+    GET,
+    POST,
+    PUT,
+    PATCH,
+    DELETE,
+    OPTIONS,
+    HEAD,
+    TRACE
+}
+
+pub struct HttpHeader {
+    name: String;
+    value: String;
+}
+
+pub struct HttpResponse {
+    method: HttpMethod;
+    body: String;
+    status: Int;
+    error: String;
+    headers: HashMap<String>;
+}
+
+pub class HttpClient {
+    priv userAgent: String;
+
+    fun init(userAgent: String) {
+        self.userAgent = userAgent;
+    }
+
+    pub fun get(host: String, port: Int, path: String) HttpResponse {
+        const fd: Int = network.connect(host, port);
+
+        var res: HttpResponse;
+        res.method = HttpMethod.GET;
+
+        if !network.isValidFd(fd) {
+            res.body = "";
+            res.status = 0;
+            return res;
+        }
+
+        res.status = 200;
+
+        var httpHeader: String = "GET " + path + " HTTP/1.1\r\n";
+        httpHeader = httpHeader + "Host: " + host + ":" + toString(port) + "\r\n";
+        httpHeader = httpHeader + "User-Agent: " + self.userAgent + "\r\n";
+        httpHeader = httpHeader + "Accept: */*\r\n\r\n";
+
+        network.send(fd, httpHeader);
+
+        var httpRes: String = network.recv(fd, 65536);
+        
+        var lines: List<String> = strings.split(httpRes, '\n');
+
+        var isBody: Bool = false;
+
+        var body: String = "";
+
+        for line in lines {
+            if isBody {
+                body = body + line + "\n";
+            }
+
+            var pline: String = line;
+
+            if indexOf(pline, "\r") == stringLen(pline) - 1 {
+                pline = slice(pline, 0, stringLen(pline) - 2);
+            }
+
+            if pline == "" {
+                isBody = true;
+            }
+        }
+
+        res.body = body;
+
+        network.closeIfOpen(fd);
+
+        return res;
+    }
+
+    pub fun get(url: String) HttpResponse {
+        var base: String;
+
+        if startsWith(url, "http://") {
+            base = slice(url, 7, stringLen(url) - 7);
+        }
+        else if startsWith(url, "https://") {
+            panic("ERROR: HTTPS is not supported yet");
+        }
+        
+        var hostPath: List<String> = split(base, '/');
+
+        var hostnamePort: List<String> = split(hostPath.front(), ':');
+
+        if hostnamePort.len() == 1 {
+            hostnamePort.push("80");
+        } else if hostnamePort.len() > 2 {
+            panic("ERROR: Invalid URL");
+        }
+
+        if hostPath.len() == 1 {
+            hostPath.push("");
+            // return get(hostnamePort.front(), hostnamePort.back(), "/");
+        }
+
+        var path: String = "";
+
+        for var i: Int = 1; i < hostPath.len(); i = i + 1 {
+            path = path + hostPath.at(i) + "/";
+        }
+
+        return self.get(hostnamePort.front(), parseIntOr(hostnamePort.back(), 80), path);
+
+        // const host: String = hostnamePort.front();
+        // const port: Int = parseIntOr(hostnamePort.back(), 80);
+        
+        // path = "/" + path;
+
+        // const fd: Int = network.connect(host, port);
+
+        // var res: HttpResponse;
+        // res.method = HttpMethod.GET;
+
+        // if !network.isValidFd(fd) {
+        //     res.body = "";
+        //     res.status = 0;
+        //     return res;
+        // }
+
+        // res.status = 200;
+
+        // var httpHeader: String = "GET " + path + " HTTP/1.1\r\n";
+        // httpHeader = httpHeader + "Host: " + host + ":" + toString(port) + "\r\n";
+        // httpHeader = httpHeader + "User-Agent: " + self.userAgent + "\r\n";
+        // httpHeader = httpHeader + "Accept: */*\r\n\r\n";
+
+        // network.send(fd, httpHeader);
+
+        // var httpRes: String = network.recv(fd, 65536);
+        
+        // var lines: List<String> = strings.split(httpRes, '\n');
+
+        // var isBody: Bool = false;
+
+        // var body: String = "";
+
+        // for line in lines {
+        //     if isBody {
+        //         body = body + line + "\n";
+        //     }
+
+        //     var pline: String = line;
+
+        //     if indexOf(pline, "\r") == stringLen(pline) - 1 {
+        //         pline = slice(pline, 0, stringLen(pline) - 2);
+        //     }
+
+        //     if pline == "" {
+        //         isBody = true;
+        //     }
+        // }
+
+        // res.body = body;
+
+        // network.closeIfOpen(fd);
+
+        // return res;
+    }
+
+    pub fun post(host: String, port: Int, path: String, body: String, mimeType: String) HttpResponse {
+        const fd: Int = network.connect(host, port);
+
+        var res: HttpResponse;
+        res.method = HttpMethod.POST;
+
+        if !network.isValidFd(fd) {
+            res.body = "";
+            res.status = -1;
+            res.error = "Connection Failed";
+            return res;
+        }
+
+        res.status = 200;
+
+        var httpHeader: String = "POST " + path + " HTTP/1.1\r\n";
+        httpHeader = httpHeader + "Host: " + host + ":" + toString(port) + "\r\n";
+        httpHeader = httpHeader + "User-Agent: " + self.userAgent + "\r\n";
+        httpHeader = httpHeader + "Accept: */*\r\n";
+        httpHeader = httpHeader + "Content-Type: " + mimeType + "\r\n";
+        httpHeader = httpHeader + "Content-Length: " + toString(stringLen(body)) + "\r\n\r\n";
+
+        httpHeader = httpHeader + body;
+
+        network.send(fd, httpHeader);
+
+        var httpRes: String = network.recv(fd, 65536);
+        
+        var lines: List<String> = strings.split(httpRes, '\n');
+
+        var isBody: Bool = false;
+
+        var body: String = "";
+
+        var statusLine: String = lines.popFront();
+
+        if startsWith(statusLine, "HTTP/1.1") {
+            statusLine = slice(statusLine, 0, 9);
+        }
+
+        res.status = parseIntOr(slice(statusLine, 0, 3), 200);
+    
+        res.error = slice(statusLine, 3, 128);
+
+        for line in lines {
+            if isBody {
+                body = body + line + "\n";
+            }
+
+            var pline: String = line;
+
+            if indexOf(pline, "\r") == stringLen(pline) - 1 {
+                pline = slice(pline, 0, stringLen(pline) - 2);
+            }
+
+            if pline == "" {
+                isBody = true;
+            }
+        }
+
+        res.body = body;
+
+        network.closeIfOpen(fd);
+
+        return res;
+    }
+
+    fun parseResponse(fd: Int){
+        var buffer: String = network.recv(fd, 4096);
+
+        while indexOf(buffer, "\r\n\r\n") == -1 {
+            buffer = buffer + network.recv(fd, 4096);
+        }
+
+        var lines: List<String> = split(buffer, '\n');
+
+        var isBody: Bool = false;
+
+        var header: List<HttpHeader> = new List<HttpHeader>(); 
+
+        var httpHeaderLength: UInt64 = 0;
+
+        var response: HttpResponse = HttpResponse {};
+
+        for var l: Int = 0; l < lines.len(); l = l + 1 {
+            var line: String = lines.at(l);
+
+            if line == "\r" {
+                isBody = true;
+                continue;
+            }
+
+            httpHeaderLength = httpHeaderLength + stringLen(line) + 1;
+
+            if l == 0 {
+                if startsWith(line, "HTTP/1.1 ") {
+                    const status: Int = parseIntOr(slice(line, 9, 12), -1);
+                    
+                    if status == -1 {
+                        panic("ERROR: Response is not valid HTTP (Status error)");
+                    }
+
+                    response.status = status;
+                } else {
+                    panic("ERROR: Response is not valid HTTP (General error)");
+                }
+            }
+            else {
+                const header: SplitPair = splitOnce(line, ':');
+                
+                if !header.found {
+                    panic("ERROR: Response is not valid HTTP (Header error)");
+                }
+
+                response.headers.put(header.left, trim(header.right));
+            }
+        }
+    }
+}
